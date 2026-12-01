@@ -26,11 +26,17 @@ class SensorHistory {
     required this.kind,
     required this.range,
     required this.points,
+    required this.timestamps,
+    required this.rangeStart,
+    required this.rangeEnd,
   });
 
   final SensorKind kind;
   final SensorRange range;
   final List<double> points;
+  final List<DateTime> timestamps;
+  final DateTime rangeStart;
+  final DateTime rangeEnd;
 }
 
 /// Extra details shown on the Sensors screen.

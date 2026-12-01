@@ -4,127 +4,154 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../theme/app_colors.dart';
 import 'pressable.dart';
 
-/// The app header: the page title in a red pill in the middle, with either
-/// the logo or a back chevron on the left, and an optional bell on the right.
-///
-/// It's a `StatelessWidget` because it only draws what it's given and keeps
-/// no state of its own.
 class TopBar extends StatelessWidget {
   const TopBar({
     super.key,
     required this.title,
+    this.subtitle,
     this.onBack,
     this.onNotificationsTap,
     this.showNotifications = true,
     this.showUnreadDot = false,
   });
 
-  /// Small red dot on the bell when there are unread notifications.
-  final bool showUnreadDot;
+  static const double contentHeight = 82;
 
   final String title;
-
-  /// If set, a back chevron replaces the logo (sub-screens like Log in).
+  final String? subtitle;
   final VoidCallback? onBack;
-
-  /// Called when the bell is tapped. `VoidCallback` = a function with no
-  /// arguments and no return value. Nullable (`?`) so it's optional.
   final VoidCallback? onNotificationsTap;
   final bool showNotifications;
+  final bool showUnreadDot;
 
   @override
   Widget build(BuildContext context) {
     final back = onBack;
 
     return SizedBox(
-      height: 33,
-      // A Stack layers its children; this keeps the pill centred on screen
-      // no matter what's on the left and right.
-      child: Stack(
-        alignment: Alignment.center,
+      height: contentHeight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: back == null
-                ? SvgPicture.asset(
-                    'assets/icons/logo.svg',
-                    width: 29,
-                    height: 29,
-                    semanticsLabel: 'GeoPulse',
-                  )
-                : Pressable(
+          SizedBox(
+            height: 34,
+            child: Row(
+              children: [
+                if (back != null) ...[
+                  Pressable(
                     onTap: back,
                     semanticLabel: 'Back',
                     child: const SizedBox(
-                      width: 33,
-                      height: 33,
-                      child: Icon(Icons.chevron_left_rounded, size: 30, color: AppColors.ink),
+                      width: 30,
+                      height: 34,
+                      child: Icon(
+                        Icons.chevron_left_rounded,
+                        size: 28,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
-          ),
-          Container(
-            height: 33,
-            // At least 110 wide like Figma; wider for long titles.
-            constraints: const BoxConstraints(minWidth: 110, maxWidth: 230),
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            decoration: BoxDecoration(
-              color: AppColors.brand,
-              borderRadius: BorderRadius.circular(14.5),
-            ),
-            // widthFactor 1 = only as wide as the text (not the full 230),
-            // while still centring it vertically.
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: AppColors.onBrand,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+                  const SizedBox(width: 4),
+                ],
+                SvgPicture.asset(
+                  'assets/icons/logo.svg',
+                  width: 30,
+                  height: 30,
+                  semanticsLabel: 'GeoPulse logo',
                 ),
-              ),
-            ),
-          ),
-          if (showNotifications)
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 2),
-                child: Pressable(
-                  onTap: onNotificationsTap,
-                  semanticLabel: showUnreadDot ? 'Notifications, unread' : 'Notifications',
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Image.asset(
-                        'assets/icons/bell.png',
-                        width: 26,
-                        height: 26,
-                        // The PNG is a shape mask; this paints it brand red.
-                        color: AppColors.brand,
-                        colorBlendMode: BlendMode.srcIn,
-                      ),
-                      if (showUnreadDot)
-                        Positioned(
-                          right: 0,
-                          top: 0,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: AppColors.unreadDot,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.surface, width: 1.5),
-                            ),
-                          ),
-                        ),
-                    ],
+                const SizedBox(width: 9),
+                const Text(
+                  'GeoPulse',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 17,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+                const Spacer(),
+                if (showNotifications)
+                  Pressable(
+                    onTap: onNotificationsTap,
+                    semanticLabel: showUnreadDot
+                        ? 'Notifications, unread'
+                        : 'Notifications',
+                    child: SizedBox(
+                      width: 38,
+                      height: 34,
+                      child: Center(
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Image.asset(
+                              'assets/icons/bell.png',
+                              width: 23,
+                              height: 23,
+                              color: AppColors.brand,
+                              colorBlendMode: BlendMode.srcIn,
+                            ),
+                            if (showUnreadDot)
+                              Positioned(
+                                right: -1,
+                                top: -1,
+                                child: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.unreadDot,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppColors.surface,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 20,
+                      height: 1.15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
+          ),
         ],
       ),
     );

@@ -20,6 +20,7 @@ class AppScaffold extends StatelessWidget {
     required this.title,
     required this.currentTab,
     required this.body,
+    this.subtitle,
     this.onTabSelected,
     this.onNotificationsTap,
     this.overlay,
@@ -27,6 +28,7 @@ class AppScaffold extends StatelessWidget {
   });
 
   final String title;
+  final String? subtitle;
   final AppTab currentTab;
   final Widget body;
   final ValueChanged<AppTab>? onTabSelected;
@@ -54,30 +56,70 @@ class AppScaffold extends StatelessWidget {
     final insets = MediaQuery.viewPaddingOf(context);
     final shell = ShellScope.maybeOf(context);
     final overlay = this.overlay;
+    final headerTopPadding = math.max(12.0, insets.top + 8.0);
+    const headerBottomPadding = 12.0;
+    final headerHeight =
+        headerTopPadding + TopBar.contentHeight + headerBottomPadding;
+    final content = overlay == null ? body : Stack(children: [body, overlay]);
 
     return Scaffold(
       backgroundColor: AppColors.surface, // pure white #FFFFFF
-      // The Stack starts at the very top of the screen, so a background's
-      // `top:` is measured from there; the Column draws on top of it.
       body: Stack(
         children: [
           ?background, // `?` = only added when not null
           Column(
             children: [
-              Padding(
-                // 61 px from the top in Figma, or below the system status bar.
-                padding: EdgeInsets.fromLTRB(33, math.max(61, insets.top), 33, 0),
-                child: TopBar(
-                  title: title,
-                  showUnreadDot: shell?.hasUnread ?? false,
-                  onNotificationsTap: onNotificationsTap ?? shell?.actions.openNotifications,
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: headerHeight),
+                        child: content,
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Material(
+                        color: AppColors.surface,
+                        elevation: 1,
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: AppColors.outline),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              headerTopPadding,
+                              20,
+                              headerBottomPadding,
+                            ),
+                            child: TopBar(
+                              title: title,
+                              subtitle: subtitle,
+                              showUnreadDot: shell?.hasUnread ?? false,
+                              onNotificationsTap:
+                                  onNotificationsTap ??
+                                  shell?.actions.openNotifications,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Expanded(
-                child: overlay == null ? body : Stack(children: [body, overlay]),
-              ),
               Padding(
-                padding: EdgeInsets.fromLTRB(13, 0, 13, math.max(14, insets.bottom)),
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  0,
+                  12,
+                  math.max(12, insets.bottom + 8),
+                ),
                 child: BottomNav(
                   items: _navItems,
                   selectedIndex: currentTab.index,

@@ -6,9 +6,10 @@ import '../models/history.dart';
 import '../theme/app_colors.dart';
 import '../theme/level_style.dart';
 import '../utils/time_format.dart';
-import '../widgets/app_button.dart';
 import '../widgets/app_scaffold.dart';
 import '../widgets/common.dart';
+import '../widgets/level_chip.dart';
+import '../widgets/pressable.dart';
 
 /// "Alert history" in Figma: filter chips, this week at a glance, then past
 /// alert transitions grouped by day with any output reports available.
@@ -23,6 +24,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   List<AlertEvent>? _events; // null while loading
   Object? _error;
   HazardKind? _filter; // null = All
+  StatusLevel? _levelFilter;
 
   @override
   void initState() {
@@ -49,6 +51,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final events = _events;
     return AppScaffold(
       title: 'History',
+      subtitle: 'Warnings and recorded node activity',
       currentTab: AppTab.history,
       body: _error != null
           ? Center(
@@ -73,13 +76,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Widget _buildList(List<AlertEvent> events) {
-    final shown = _filter == null
-        ? events
-        : events.where((e) => e.kind == _filter).toList();
+    final shown = events.where((e) {
+      if (_filter != null && e.kind != _filter) return false;
+      if (_levelFilter != null && e.level != _levelFilter) return false;
+      return true;
+    }).toList();
 
     // Group by day, keeping newest first.
     final groups = <String, List<AlertEvent>>{};
-    for (final e in shown..sort((a, b) => b.time.compareTo(a.time))) {
+    shown.sort((a, b) => b.time.compareTo(a.time));
+    for (final e in shown) {
       groups.putIfAbsent(formatDayLabel(e.time), () => []).add(e);
     }
 
@@ -94,8 +100,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
             children: [
               SelectChip(
                 label: 'All',
-                selected: _filter == null,
-                onTap: () => setState(() => _filter = null),
+                selected: _filter == null && _levelFilter == null,
+                onTap: () => setState(() {
+                  _filter = null;
+                  _levelFilter = null;
+                }),
               ),
               for (final kind in HazardKind.values) ...[
                 const SizedBox(width: 8),
@@ -109,7 +118,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        _WeekCard(events: events),
+        _WeekCard(
+          events: events,
+          levelFilter: _levelFilter,
+          onLevelSelected: (level) => setState(
+            () => _levelFilter = _levelFilter == level ? null : level,
+          ),
+        ),
         const SizedBox(height: 12),
         if (shown.isEmpty)
           const Padding(
@@ -128,14 +143,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ],
           const SizedBox(height: 4),
         ],
-        const SizedBox(height: 12),
-        AppButton(
-          label: 'CSV export unavailable',
-          icon: Icons.download_rounded,
-          variant: AppButtonVariant.neutral,
-          height: 46,
-          onPressed: null,
-        ),
       ],
     );
   }
@@ -143,9 +150,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
 /// "This week": one dot per day, filled with the worst level that day.
 class _WeekCard extends StatelessWidget {
-  const _WeekCard({required this.events});
+  const _WeekCard({
+    required this.events,
+    required this.levelFilter,
+    required this.onLevelSelected,
+  });
 
   final List<AlertEvent> events;
+  final StatusLevel? levelFilter;
+  final ValueChanged<StatusLevel> onLevelSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -168,14 +181,14 @@ class _WeekCard extends StatelessWidget {
       return worst;
     }
 
-    final counts = <String>[
+    final counts = <(StatusLevel, int)>[
       for (final level in [
         StatusLevel.critical,
         StatusLevel.high,
         StatusLevel.watch,
       ])
         if (weekEvents.any((e) => e.level == level))
-          '${weekEvents.where((e) => e.level == level).length} ${level.name}',
+          (level, weekEvents.where((e) => e.level == level).length),
     ];
 
     return OutlinedCard(
@@ -193,10 +206,11 @@ class _WeekCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              Text(
-                counts.isEmpty ? 'No alerts' : counts.join(' · '),
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
+              if (counts.isEmpty)
+                const Text(
+                  'No alerts',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -211,7 +225,69 @@ class _WeekCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (counts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: [
+                for (final (level, count) in counts)
+                  _SeverityCount(
+                    level: level,
+                    count: count,
+                    selected: levelFilter == level,
+                    onTap: () => onLevelSelected(level),
+                  ),
+              ],
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _SeverityCount extends StatelessWidget {
+  const _SeverityCount({
+    required this.level,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final StatusLevel level;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = LevelStyle.of(level);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Filter recent events by ${style.label}, $count',
+      child: Pressable(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: style.container,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected ? style.strong : AppColors.outline,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Text(
+            '$count ${style.label}',
+            style: TextStyle(
+              color: style.onContainer,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -271,33 +347,16 @@ class _EventCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = event;
-    final (icon, bg, fg) = switch (e.level) {
-      StatusLevel.critical => (
-        Icons.warning_amber_rounded,
-        AppColors.criticalContainer,
-        AppColors.criticalOn,
-      ),
-      StatusLevel.high => (
-        Icons.monitor_heart_outlined,
-        AppColors.brand,
-        AppColors.onBrand,
-      ),
-      StatusLevel.watch => (
-        Icons.water_drop_outlined,
-        AppColors.watchContainer,
-        AppColors.watchStrong,
-      ),
-      StatusLevel.stable => (
-        Icons.shield_outlined,
-        AppColors.card,
-        AppColors.ink,
-      ),
-      null => (
-        Icons.check_rounded,
-        AppColors.card,
-        AppColors.ink,
-      ), // alarm test
+    final style = e.level == null ? null : LevelStyle.of(e.level!);
+    final icon = switch (e.kind) {
+      HazardKind.landslide => Icons.water_drop_outlined,
+      HazardKind.earthquake => Icons.monitor_heart_outlined,
+      HazardKind.groundMovement => Icons.trending_up_rounded,
+      HazardKind.combined => Icons.warning_amber_rounded,
+      HazardKind.test => Icons.check_rounded,
     };
+    final bg = style?.container ?? AppColors.card;
+    final fg = style?.onContainer ?? AppColors.ink;
 
     return OutlinedCard(
       padding: const EdgeInsets.all(14),
@@ -333,12 +392,29 @@ class _EventCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 5),
                 Text(
                   e.detail,
                   style: const TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
                 const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  children: [
+                    if (e.level != null)
+                      _ClassifiedValue(
+                        label: 'System warning',
+                        child: LevelChip(level: e.level!),
+                      ),
+                    if (e.seismicLevel != null)
+                      _ClassifiedValue(
+                        label: 'Measured activity',
+                        child: SeismicChip(level: e.seismicLevel!),
+                      ),
+                  ],
+                ),
+                if (e.outputs.isNotEmpty) const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -361,4 +437,30 @@ class _EventCard extends StatelessWidget {
     OutputKind.cloud => o.ok ? Icons.cloud_outlined : Icons.cloud_off_outlined,
     OutputKind.leds => Icons.wb_sunny_outlined,
   };
+}
+
+class _ClassifiedValue extends StatelessWidget {
+  const _ClassifiedValue({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        label,
+        style: const TextStyle(
+          fontSize: 9,
+          height: 1.2,
+          fontWeight: FontWeight.w600,
+          color: AppColors.muted,
+        ),
+      ),
+      const SizedBox(height: 3),
+      child,
+    ],
+  );
 }

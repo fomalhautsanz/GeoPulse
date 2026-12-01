@@ -1,6 +1,22 @@
 /// The overall alert level of a sensor node, calmest first.
 enum StatusLevel { stable, watch, high, critical }
 
+enum SeismicLevel {
+  normal,
+  light,
+  moderate,
+  strong,
+  severe;
+
+  String get label => switch (this) {
+    SeismicLevel.normal => 'Normal',
+    SeismicLevel.light => 'Light',
+    SeismicLevel.moderate => 'Moderate',
+    SeismicLevel.strong => 'Strong',
+    SeismicLevel.severe => 'Severe',
+  };
+}
+
 /// One snapshot of everything a GeoPulse sensor node reports.
 ///
 /// This is a plain data class: it holds values and has no logic for fetching
@@ -15,6 +31,8 @@ class DeviceStatus {
     required this.tiltDegrees,
     this.tiltX,
     this.tiltY,
+    this.reportedSeismicLevel,
+    this.vibrationPeakMs2,
     this.sustainedVibration = false,
     this.adxlReady = false,
     this.soilWatchThresholdPercent = soilWarningPercent,
@@ -42,6 +60,8 @@ class DeviceStatus {
   final double tiltDegrees; // ADXL345 ground tilt from the startup reference
   final double? tiltX;
   final double? tiltY;
+  final SeismicLevel? reportedSeismicLevel;
+  final double? vibrationPeakMs2;
   final bool sustainedVibration;
   final bool adxlReady;
   final int soilWatchThresholdPercent;
@@ -79,6 +99,12 @@ class DeviceStatus {
       ? StatusLevel.critical
       : StatusLevel.stable;
 
+  SeismicLevel get seismicLevel =>
+      reportedSeismicLevel ??
+      (vibrationLevel == StatusLevel.critical
+          ? SeismicLevel.strong
+          : SeismicLevel.normal);
+
   /// How worrying the tilt reading is on its own.
   StatusLevel get tiltLevel => adxlReady && tiltDegrees >= tiltThresholdDegrees
       ? StatusLevel.critical
@@ -92,6 +118,8 @@ class DeviceStatus {
     tiltDegrees: tiltDegrees,
     tiltX: tiltX,
     tiltY: tiltY,
+    reportedSeismicLevel: reportedSeismicLevel,
+    vibrationPeakMs2: vibrationPeakMs2,
     sustainedVibration: sustainedVibration,
     adxlReady: adxlReady,
     soilWatchThresholdPercent: soilWatchThresholdPercent,

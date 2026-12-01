@@ -20,7 +20,9 @@ class LevelChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: style.container,
         // The grey Stable chip needs an outline to show on white.
-        border: level == StatusLevel.stable ? Border.all(color: AppColors.outline) : null,
+        border: level == StatusLevel.stable
+            ? Border.all(color: AppColors.outline)
+            : null,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Text(
@@ -30,6 +32,36 @@ class LevelChip extends StatelessWidget {
           height: 1.172,
           fontWeight: FontWeight.w700,
           color: style.onContainer,
+        ),
+      ),
+    );
+  }
+}
+
+class SeismicChip extends StatelessWidget {
+  const SeismicChip({super.key, required this.level});
+
+  final SeismicLevel level;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = SeismicStyle.of(level);
+    return Container(
+      height: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: style.container,
+        border: Border.all(color: style.color),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Text(
+        level.label,
+        style: TextStyle(
+          fontSize: 12,
+          height: 1.172,
+          fontWeight: FontWeight.w700,
+          color: style.color,
         ),
       ),
     );

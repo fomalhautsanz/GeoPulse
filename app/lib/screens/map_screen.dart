@@ -14,6 +14,7 @@ class MapScreen extends StatelessWidget {
 
     return AppScaffold(
       title: 'Map',
+      subtitle: 'Site location and evacuation areas',
       currentTab: AppTab.map,
       body: Center(
         child: Padding(

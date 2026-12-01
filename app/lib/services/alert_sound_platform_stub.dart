@@ -1,3 +1,5 @@
 const bool isSupported = false;
 
-Future<void> playSound() async {}
+Future<void> playSound({bool loop = false}) async {}
+
+Future<void> stopSound() async {}

@@ -12,10 +12,18 @@
 //     reading. What is left over is the "dynamic" acceleration = vibration.
 //   * Tilt is measured from the baseline, so shaking does not count as tilting.
 #include <Arduino.h>
+#include <Wire.h>
 #include <WiFi.h>
+#include <ArduinoOTA.h>
 #include <Firebase_ESP_Client.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_ADXL345_U.h>
 #include <time.h>
 #include "secrets.h"
+
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD USER_PASSWORD
+#endif
 
 // ---------------------------------------------------------------- pins / paths
 const int PIN_SOIL = 34;
@@ -34,6 +42,17 @@ const unsigned long ADXL_SAMPLE_INTERVAL_MS = 10;   // ~100 Hz
 const unsigned long VIBRATION_MIN_GAP_MS = 100;     // max 10 counted events per second
 const uint32_t VIBRATION_CONFIRM_WINDOW_SECONDS = 5;
 const uint32_t VIBRATION_CONFIRM_ACTIVE_SECONDS = 3;
+constexpr uint32_t VIBRATION_PEAK_WINDOW_SECONDS = 10;
+
+struct SeismicCutoffs
+{
+  float light;
+  float moderate;
+  float strong;
+  float severe;
+};
+
+constexpr SeismicCutoffs SEISMIC_CUTOFFS = {0.4f, 0.9f, 1.8f, 3.3f};
 
 // Baseline smoothing: higher = baseline follows the sensor faster
 // (less vibration seen, tilt reacts faster). 0.05 at 100 Hz is about 0.2 s.
@@ -66,6 +85,7 @@ char lastHazardKind[16] = "";
 float tiltX = 0, tiltY = 0, tiltDegrees = 0;
 int vibrationPerMin = 0;
 int vibrationPeakPerMin = 0;
+float vibrationPeakMs2 = 0.0f;
 bool sustainedVibration = false;
 time_t vibrationPeakAt = 0;
 
@@ -77,6 +97,7 @@ struct MotionState
   float tiltDegrees;
   int perMin;
   int peakPerMin;
+  float vibrationPeakMs2;
   bool sustained;
   time_t peakAt;
 };
@@ -93,6 +114,8 @@ float referencePitch = 0, referenceRoll = 0;
 float baseX = 0, baseY = 0, baseZ = 0; // slow baseline
 uint16_t vibrationBuckets[60] = {};
 uint32_t lastBucketSecond = 0;
+float vibrationPeakBuckets[VIBRATION_PEAK_WINDOW_SECONDS] = {};
+uint32_t vibrationPeakBucketSecond = 0;
 unsigned long lastVibrationEventMs = 0;
 
 FirebaseData fbdo;
@@ -106,6 +129,7 @@ void setupFirebase();
 bool refreshThresholds(bool force);
 bool uploadStatus(int soilValue);
 bool uploadSensorReading(int soilValue);
+const char *vibrationLevelForPeak(float peakMs2);
 
 // ---------------------------------------------------------------- motion helpers
 float pitchOf(float x, float y, float z)
@@ -179,6 +203,8 @@ void calibrateADXL()
 
   memset(vibrationBuckets, 0, sizeof(vibrationBuckets));
   lastBucketSecond = millis() / 1000;
+  memset(vibrationPeakBuckets, 0, sizeof(vibrationPeakBuckets));
+  vibrationPeakBucketSecond = lastBucketSecond;
   calibratedAt = time(nullptr);
 
   memset(&motionLocal, 0, sizeof(motionLocal));
@@ -200,12 +226,38 @@ void sampleMotion()
   const uint32_t currentSecond = now / 1000;
 
   advanceVibrationBuckets(currentSecond);
+  const uint32_t elapsedPeakSeconds = currentSecond - vibrationPeakBucketSecond;
+  if (elapsedPeakSeconds > 0)
+  {
+    if (elapsedPeakSeconds >= VIBRATION_PEAK_WINDOW_SECONDS)
+    {
+      memset(vibrationPeakBuckets, 0, sizeof(vibrationPeakBuckets));
+    }
+    else
+    {
+      for (uint32_t second = 1; second <= elapsedPeakSeconds; second++)
+      {
+        vibrationPeakBuckets[(vibrationPeakBucketSecond + second) %
+                             VIBRATION_PEAK_WINDOW_SECONDS] = 0.0f;
+      }
+    }
+    vibrationPeakBucketSecond = currentSecond;
+  }
 
   // Vibration = how far this reading is from the slow baseline, on all 3 axes.
   const float dx = x - baseX;
   const float dy = y - baseY;
   const float dz = z - baseZ;
   const float dynamic = sqrtf(dx * dx + dy * dy + dz * dz);
+  const uint32_t peakBucket = currentSecond % VIBRATION_PEAK_WINDOW_SECONDS;
+  if (dynamic > vibrationPeakBuckets[peakBucket])
+    vibrationPeakBuckets[peakBucket] = dynamic;
+  motionLocal.vibrationPeakMs2 = 0.0f;
+  for (float peak : vibrationPeakBuckets)
+  {
+    if (peak > motionLocal.vibrationPeakMs2)
+      motionLocal.vibrationPeakMs2 = peak;
+  }
 
   baseX += BASELINE_ALPHA * dx;
   baseY += BASELINE_ALPHA * dy;
@@ -268,6 +320,7 @@ void syncMotionState()
   tiltDegrees = s.tiltDegrees;
   vibrationPerMin = s.perMin;
   vibrationPeakPerMin = s.peakPerMin;
+  vibrationPeakMs2 = s.vibrationPeakMs2;
   sustainedVibration = s.sustained;
   vibrationPeakAt = s.peakAt;
 }
@@ -294,6 +347,11 @@ void setup()
   connectToWiFi();
   if (WiFi.status() == WL_CONNECTED)
   {
+    ArduinoOTA.setHostname("GeoPulse-GP-01");
+    ArduinoOTA.setPassword(OTA_PASSWORD);
+    ArduinoOTA.begin();
+    Serial.println("OTA ready; upload to GeoPulse-GP-01 over Wi-Fi");
+
     syncClock();
     setupFirebase();
     refreshThresholds(true);
@@ -322,6 +380,9 @@ int readSoilRaw()
 
 void loop()
 {
+  if (WiFi.status() == WL_CONNECTED)
+    ArduinoOTA.handle();
+
   const unsigned long now = millis();
 
   if (Serial.available() && Serial.read() == 'r')
@@ -349,8 +410,10 @@ void loop()
 
     syncMotionState();
     const char *state = soilPercent < 30 ? "DRY" : (soilPercent < 70 ? "MOIST" : "WET");
-    Serial.printf("soil raw=%4d %3d%% %-5s | tilt=%5.1f X=%5.1f Y=%5.1f | vibration=%d/min%s\n",
+    Serial.printf("soil raw=%4d %3d%% %-5s | tilt=%5.1f X=%5.1f Y=%5.1f | "
+                  "vibration=%d/min %s peak=%.2f m/s^2%s\n",
                   soilRaw, soilPercent, state, tiltDegrees, tiltX, tiltY, vibrationPerMin,
+                  vibrationLevelForPeak(vibrationPeakMs2), vibrationPeakMs2,
                   sustainedVibration ? " SUSTAINED" : "");
   }
 
@@ -413,6 +476,13 @@ const char *levelForSensors(int soilValue)
     rank = 2;
   if (soilValue >= soilCriticalPercent)
     rank = 3;
+  const char *seismicLevel = vibrationLevelForPeak(vibrationPeakMs2);
+  if (adxlReady && strcmp(seismicLevel, "moderate") == 0)
+    rank = max(rank, 1);
+  if (adxlReady &&
+      (strcmp(seismicLevel, "strong") == 0 ||
+       strcmp(seismicLevel, "severe") == 0))
+    rank = max(rank, 2);
   if (adxlReady && sustainedVibration &&
       vibrationPerMin >= vibrationThresholdPerMin)
     rank = max(rank, 3);
@@ -436,15 +506,34 @@ const char *kindForSensors(int soilValue)
   const bool soilTriggered = soilValue >= soilCriticalPercent;
   const bool vibrationTriggered = adxlReady && sustainedVibration &&
                                   vibrationPerMin >= vibrationThresholdPerMin;
+  const char *seismicLevel = vibrationLevelForPeak(vibrationPeakMs2);
+  const bool seismicTriggered = adxlReady &&
+                                (strcmp(seismicLevel, "moderate") == 0 ||
+                                 strcmp(seismicLevel, "strong") == 0 ||
+                                 strcmp(seismicLevel, "severe") == 0);
   const bool tiltTriggered = adxlReady && tiltDegrees >= tiltThresholdDegrees;
-  const bool motionTriggered = vibrationTriggered || tiltTriggered;
+  const bool motionTriggered =
+      vibrationTriggered || seismicTriggered || tiltTriggered;
   if (soilTriggered && motionTriggered)
     return "combined";
-  if (vibrationTriggered)
+  if (vibrationTriggered || seismicTriggered)
     return "earthquake";
   if (tiltTriggered)
     return "groundMovement";
   return "landslide";
+}
+
+const char *vibrationLevelForPeak(float peakMs2)
+{
+  if (peakMs2 < SEISMIC_CUTOFFS.light)
+    return "normal";
+  if (peakMs2 < SEISMIC_CUTOFFS.moderate)
+    return "light";
+  if (peakMs2 < SEISMIC_CUTOFFS.strong)
+    return "moderate";
+  if (peakMs2 <= SEISMIC_CUTOFFS.severe)
+    return "strong";
+  return "severe";
 }
 
 bool refreshThresholds(bool force)
@@ -529,6 +618,8 @@ void addSensorFields(FirebaseJson &data, int soilValue)
     data.set("vibration", vibrationPerMin);
     data.set("sustainedVibration", sustainedVibration);
     data.set("vibrationPeakPerMin", vibrationPeakPerMin);
+    data.set("vibrationPeakMs2", vibrationPeakMs2);
+    data.set("vibrationLevel", vibrationLevelForPeak(vibrationPeakMs2));
     data.set("vibrationPeakAt", static_cast<double>(vibrationPeakAt) * 1000.0);
     data.set("calibratedAt", static_cast<double>(calibratedAt) * 1000.0);
   }

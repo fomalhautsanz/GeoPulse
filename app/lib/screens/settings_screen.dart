@@ -67,12 +67,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _testLaptopAlertSound() async {
     try {
-      await AlertSoundService.playTestSound();
+      final status = StatusScope.of(context).status;
+      if (AlertSoundService.isSirenCondition(status)) {
+        final started = await AlertSoundService.startSiren();
+        if (!started) throw StateError('The alert siren did not start.');
+      } else {
+        await AlertSoundService.playTestSound();
+      }
       if (mounted) {
-        showMessage(context, 'Laptop alert sound played.');
+        showMessage(context, 'Alert sound enabled and test played.');
       }
     } catch (e, stackTrace) {
-      debugPrint('Test laptop alert sound failed: $e\n$stackTrace');
+      debugPrint('Alert sound test failed: $e\n$stackTrace');
       if (mounted) {
         showMessage(
           context,
@@ -99,10 +105,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return AppScaffold(
       title: 'Settings',
+      subtitle: 'Device and app preferences',
       currentTab: AppTab.settings,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
         children: [
+          const SectionTitle('Node status'),
           _DeviceCard(info: _info, status: status),
           if (_error != null) ...[
             const SizedBox(height: 8),
@@ -114,15 +122,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             TextButton(onPressed: _load, child: const Text('Retry')),
           ],
           const SizedBox(height: 14),
+          const SectionTitle('Settings'),
           GroupedCard(
             children: [
               ListRow(
                 leading: tile(Icons.speed_rounded),
                 title: 'Alert thresholds',
                 subtitle: t == null
-                    ? ' '
-                    : 'Soil ${t.soilWatchPercent}/${t.soilCriticalPercent}% · vibration '
-                          '${t.vibrationPerMin}/min · tilt ${t.tiltDegrees.toStringAsFixed(1)}°',
+                    ? 'Loading configured values…'
+                    : 'Soil ${t.soilWatchPercent}% watch / ${t.soilCriticalPercent}% critical '
+                          '(sensor scale)\n'
+                          'Vibration ${t.vibrationPerMin} events/min · '
+                          '${t.sensitivity.label} sensitivity · '
+                          'tilt ${t.tiltDegrees.toStringAsFixed(1)}° from startup reference',
                 trailing: ListRow.chevron,
                 onTap: () => _open(const ThresholdsScreen()),
               ),
@@ -130,8 +142,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: tile(Icons.chat_bubble_outline_rounded),
                 title: 'SMS alert contacts',
                 subtitle: _contactCount == null
-                    ? ' '
-                    : '$_contactCount stored · SMS unsupported',
+                    ? 'Manage saved recipients'
+                    : '$_contactCount saved · SMS delivery unavailable in this firmware',
+                bottom: const Padding(
+                  padding: EdgeInsets.only(top: 5),
+                  child: TagChip(
+                    'Sending unavailable',
+                    icon: Icons.block_outlined,
+                  ),
+                ),
                 trailing: ListRow.chevron,
                 onTap: () => _open(const ContactsScreen()),
               ),
@@ -147,9 +166,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (AlertSoundService.isSupported)
                 ListRow(
                   leading: tile(Icons.volume_up_outlined),
-                  title: 'Test laptop alert sound',
-                  subtitle:
-                      'Test and enable sound for Watch or higher soil readings',
+                  title: 'Enable and test alert sound',
+                  subtitle: 'Allow browser audio for Critical or Severe alerts',
                   trailing: ListRow.chevron,
                   onTap: _testLaptopAlertSound,
                 ),
@@ -166,7 +184,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: tile(Icons.menu_book_outlined),
                 title: 'Safety guide',
                 subtitle: 'Not available in this app build',
-                trailing: ListRow.chevron,
+                trailing: const TagChip(
+                  'Unavailable',
+                  icon: Icons.info_outline_rounded,
+                ),
                 onTap: null,
               ),
             ],
@@ -220,7 +241,7 @@ class _DeviceCard extends StatelessWidget {
                     ),
                     Text(
                       info == null
-                          ? ' '
+                          ? 'Device details unavailable'
                           : '${info!.board} · firmware ${info!.firmware}',
                       style: const TextStyle(
                         fontSize: 12,
@@ -236,17 +257,32 @@ class _DeviceCard extends StatelessWidget {
                   vertical: 3,
                 ),
                 decoration: BoxDecoration(
-                  color: online ? AppColors.card : AppColors.watchContainer,
+                  color: online ? AppColors.stableContainer : AppColors.card,
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: AppColors.outline),
-                ),
-                child: Text(
-                  online ? 'Online' : 'Offline',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: online ? AppColors.ink : AppColors.watchOn,
+                  border: Border.all(
+                    color: online ? AppColors.stableOn : AppColors.outline,
                   ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      online
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_off_outlined,
+                      size: 14,
+                      color: online ? AppColors.stableOn : AppColors.muted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      online ? 'Online' : 'Offline',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: online ? AppColors.stableOn : AppColors.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -258,6 +294,7 @@ class _DeviceCard extends StatelessWidget {
                 icon: Icons.battery_5_bar_rounded,
                 label: 'Battery',
                 value: battery == null ? 'Not reported' : '$battery%',
+                unavailable: battery == null,
               ),
               const SizedBox(width: 8),
               _StatTile(
@@ -266,6 +303,7 @@ class _DeviceCard extends StatelessWidget {
                 value: wifiBars == null
                     ? 'Not reported'
                     : '$wifiBars of ${DeviceStatus.maxWifiBars} bars',
+                unavailable: wifiBars == null,
               ),
             ],
           ),
@@ -274,18 +312,42 @@ class _DeviceCard extends StatelessWidget {
             children: [
               _StatTile(
                 icon: online ? Icons.cloud_outlined : Icons.cloud_off_outlined,
-                label: 'Firebase',
+                label: 'Node heartbeat',
                 value: s == null
                     ? 'No data'
                     : online
-                    ? 'Connected'
-                    : 'Offline',
+                    ? 'Fresh'
+                    : 'Stale',
+                unavailable: s == null,
+              ),
+              const SizedBox(width: 8),
+              _StatTile(
+                icon: Icons.sensors_outlined,
+                label: 'ADXL345',
+                value: s == null
+                    ? 'No data'
+                    : s.adxlReady
+                    ? 'Ready'
+                    : 'Not detected',
+                unavailable: s == null || !s.adxlReady,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const _StatTile(
+                icon: Icons.water_drop_outlined,
+                label: 'Soil probe health',
+                value: 'Not reported',
+                unavailable: true,
               ),
               const SizedBox(width: 8),
               const _StatTile(
                 icon: Icons.volume_up_outlined,
                 label: 'Site outputs',
                 value: 'Not reported',
+                unavailable: true,
               ),
             ],
           ),
@@ -297,7 +359,7 @@ class _DeviceCard extends StatelessWidget {
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Battery level and on-site alarm hardware are not monitored by this firmware.',
+                  'Soil-probe health and on-site siren, LED, and SMS hardware are not reported by this firmware.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 17 / 12,
@@ -318,11 +380,13 @@ class _StatTile extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.unavailable = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final bool unavailable;
 
   @override
   Widget build(BuildContext context) {
@@ -352,11 +416,13 @@ class _StatTile extends StatelessWidget {
                     value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
+                    style:
+                        const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ).copyWith(
+                          color: unavailable ? AppColors.muted : AppColors.ink,
+                        ),
                   ),
                 ],
               ),

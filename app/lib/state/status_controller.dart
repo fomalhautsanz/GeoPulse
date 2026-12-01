@@ -19,8 +19,9 @@ class StatusController extends ChangeNotifier {
   String? _error;
   String? get error => _error;
 
-  /// Called when the risk level or online state changes (not on routine
-  /// updates). The main shell uses it for notifications and the alert.
+  /// Called when risk, seismic level, sensor readiness, or online state
+  /// changes (not on routine updates). The main shell uses it for
+  /// notifications and alerts.
   void Function(DeviceStatus? before, DeviceStatus after)? onChange;
 
   StreamSubscription<DeviceStatus>? _subscription;
@@ -67,6 +68,10 @@ class StatusController extends ChangeNotifier {
     if (before == null ||
         before.level != next.level ||
         before.soilLevel != next.soilLevel ||
+        before.seismicLevel != next.seismicLevel ||
+        before.tiltLevel != next.tiltLevel ||
+        before.adxlReady != next.adxlReady ||
+        before.sustainedVibration != next.sustainedVibration ||
         before.online != next.online) {
       onChange?.call(before, next);
     }

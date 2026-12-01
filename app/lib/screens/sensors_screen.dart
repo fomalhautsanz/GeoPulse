@@ -7,6 +7,7 @@ import '../models/device_status.dart';
 import '../models/sensor.dart';
 import '../state/status_controller.dart';
 import '../theme/app_colors.dart';
+import '../theme/level_style.dart';
 import '../utils/time_format.dart';
 import '../widgets/app_scaffold.dart';
 import '../widgets/common.dart';
@@ -108,6 +109,7 @@ class _SensorsScreenState extends State<SensorsScreen> {
 
     return AppScaffold(
       title: 'Sensors',
+      subtitle: 'Current readings and recorded trends',
       currentTab: AppTab.sensors,
       body: status == null
           ? const Center(
@@ -231,30 +233,60 @@ class _MainCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = status;
-    final points = history?.points;
+    final points = <double>[...?history?.points];
+    final timestamps = <DateTime>[...?history?.timestamps];
+    final currentValue = switch (kind) {
+      SensorKind.soil => s.soilMoisturePercent.toDouble(),
+      SensorKind.vibration => s.vibrationPerMin.toDouble(),
+      SensorKind.tilt => s.tiltDegrees,
+    };
+    final currentValueValid = switch (kind) {
+      SensorKind.soil =>
+        s.soilMoisturePercent >= 0 && s.soilMoisturePercent <= 100,
+      SensorKind.vibration => s.vibrationPerMin >= 0,
+      SensorKind.tilt => s.tiltDegrees.isFinite,
+    };
+    final sensorAvailable = kind == SensorKind.soil || s.adxlReady;
+    final hasLiveSample =
+        s.online &&
+        sensorAvailable &&
+        currentValueValid &&
+        (timestamps.isEmpty || s.lastUpdate.isAfter(timestamps.last));
+    if (hasLiveSample) {
+      points.add(currentValue);
+      timestamps.add(s.lastUpdate);
+    }
     final (title, value, unit, level) = switch (kind) {
       SensorKind.soil => (
         'Soil moisture · capacitive sensor',
-        '${s.soilMoisturePercent}%',
+        currentValueValid ? '${s.soilMoisturePercent}%' : 'Invalid reading',
         '',
-        s.soilLevel,
+        currentValueValid ? s.soilLevel : null,
       ),
       SensorKind.vibration => (
         'Ground vibration · ADXL345',
-        s.adxlReady ? '${s.vibrationPerMin}' : 'Unavailable',
-        s.adxlReady ? ' events/min' : '',
-        s.adxlReady ? s.vibrationLevel : null,
+        !s.adxlReady
+            ? 'Unavailable'
+            : currentValueValid
+            ? '${s.vibrationPerMin}'
+            : 'Invalid reading',
+        s.adxlReady && currentValueValid ? ' events/min' : '',
+        null,
       ),
       SensorKind.tilt => (
         'Ground tilt · ADXL345',
-        s.adxlReady ? '${s.tiltDegrees.toStringAsFixed(1)}°' : 'Unavailable',
+        !s.adxlReady
+            ? 'Unavailable'
+            : currentValueValid
+            ? '${s.tiltDegrees.toStringAsFixed(1)}°'
+            : 'Invalid reading',
         '',
         s.adxlReady ? s.tiltLevel : null,
       ),
     };
 
     String? trend;
-    if (points != null && points.length > 1) {
+    if (history != null && points.length > 1) {
       final delta = points.last - points.first;
       final sign = delta >= 0 ? '+' : '−';
       final amount = switch (kind) {
@@ -263,10 +295,26 @@ class _MainCard extends StatelessWidget {
         SensorKind.tilt => '${delta.abs().toStringAsFixed(1)}°',
       };
       final d = details;
-      trend = kind == SensorKind.vibration && d != null
+      trend = kind == SensorKind.vibration && s.vibrationPeakMs2 != null
+          ? '${s.seismicLevel.label} · peak ${s.vibrationPeakMs2!.toStringAsFixed(2)} m/s²'
+          : kind == SensorKind.vibration && d != null
           ? 'Peak ${d.vibrationPeakPerMin}/min, ${formatRelativeDay(d.vibrationPeakTime)}'
           : '$sign$amount in the last ${_spanText(range)}';
     }
+    final thresholdCaption = switch (kind) {
+      SensorKind.soil =>
+        'Configured thresholds · Warning ${s.soilWatchThresholdPercent}% · '
+            'Critical ${s.soilCriticalThresholdPercent}% (sensor scale)',
+      SensorKind.vibration =>
+        'Configured alert count · ${s.vibrationThresholdPerMin} events/min',
+      SensorKind.tilt =>
+        'Configured limit · ${s.tiltThresholdDegrees.toStringAsFixed(1)}° from startup reference',
+    };
+    final chartStart = history?.rangeStart ?? s.lastUpdate.subtract(range.span);
+    final chartEnd = history?.rangeEnd ?? s.lastUpdate;
+    final latestTimestamp = timestamps.isNotEmpty
+        ? timestamps.last
+        : s.lastUpdate;
 
     final (minY, maxY, bands, limits) = switch (kind) {
       SensorKind.soil => (
@@ -347,40 +395,76 @@ class _MainCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text.rich(
-                TextSpan(
-                  text: value,
-                  style: const TextStyle(
-                    fontSize: 40,
-                    height: 1.1,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                  children: [
-                    TextSpan(
-                      text: unit,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.ink,
-                      ),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: value,
+                    style: TextStyle(
+                      fontSize: 40,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: kind == SensorKind.vibration && s.adxlReady
+                          ? SeismicStyle.of(s.seismicLevel).color
+                          : AppColors.ink,
                     ),
-                  ],
+                    children: [
+                      TextSpan(
+                        text: unit,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 10),
-              if (level != null) LevelChip(level: level),
+              if (kind == SensorKind.vibration && s.adxlReady)
+                SeismicChip(level: s.seismicLevel)
+              else if (level != null)
+                LevelChip(level: level),
             ],
+          ),
+          const SizedBox(height: 8),
+          _ReadingState(
+            online: s.online,
+            sensorAvailable: sensorAvailable,
+            valueValid: currentValueValid,
+            updatedAt: s.lastUpdate,
           ),
           const SizedBox(height: 4),
           Text(
             trend ?? ' ',
-            style: const TextStyle(
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: AppColors.watchOn,
+              color: kind == SensorKind.vibration && s.adxlReady
+                  ? SeismicStyle.of(s.seismicLevel).color
+                  : AppColors.watchOn,
             ),
           ),
+          const SizedBox(height: 5),
+          Text(
+            thresholdCaption,
+            style: const TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: AppColors.muted,
+            ),
+          ),
+          if (kind == SensorKind.soil) ...[
+            const SizedBox(height: 3),
+            const Text(
+              'Probe connection health is not reported by this firmware.',
+              style: TextStyle(fontSize: 10, color: AppColors.muted),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -402,19 +486,30 @@ class _MainCard extends StatelessWidget {
             const Text(
               'ADXL345 is not detected. These readings are unavailable.',
             )
-          else if (points != null && points.isEmpty)
+          else if (history != null && points.isEmpty)
             const Text('No recorded readings for this time range.')
           else
             SensorChart(
-              points: points ?? const [],
+              points: points,
+              timestamps: timestamps,
+              rangeStart: chartStart,
+              rangeEnd: chartEnd,
               minY: minY,
               maxY: maxY,
+              yUnit: switch (kind) {
+                SensorKind.soil => '%',
+                SensorKind.vibration => '/min',
+                SensorKind.tilt => '°',
+              },
               bands: bands,
               limits: limits,
-              xLabels: _xLabels(range),
-              semanticLabel: points == null
-                  ? 'Chart loading'
-                  : '${kind.label} over the last ${_spanText(range)}, now $value$unit',
+              xLabels: _xLabels(range, chartEnd),
+              currentLabel: hasLiveSample
+                  ? 'Current · ${formatClock(s.lastUpdate)}'
+                  : 'Latest · ${formatClock(latestTimestamp)}',
+              semanticLabel:
+                  '${kind.label} over the last ${_spanText(range)}, '
+                  '${points.isEmpty ? 'no plotted readings' : 'latest plotted at ${formatRelativeDay(latestTimestamp)}'}',
             ),
         ],
       ),
@@ -428,19 +523,99 @@ class _MainCard extends StatelessWidget {
     SensorRange.week => '7 days',
   };
 
-  /// Five evenly spaced time labels ending at "Now".
-  static List<String> _xLabels(SensorRange r) {
-    final now = DateTime.now();
+  /// Five evenly spaced time labels ending at the chart's query timestamp.
+  static List<String> _xLabels(SensorRange r, DateTime end) {
     final step = r.span ~/ 4;
     return [
       for (var i = 4; i >= 1; i--)
         switch (r) {
-          SensorRange.hour => '${(step * i).inMinutes} min',
-          SensorRange.week => formatWeekday(now.subtract(step * i)),
-          _ => formatHour(now.subtract(step * i)),
+          SensorRange.hour => '${(step * i).inMinutes}m',
+          SensorRange.week => formatWeekday(end.subtract(step * i)),
+          _ => formatHour(end.subtract(step * i)),
         },
-      'Now',
+      formatClock(end),
     ];
+  }
+}
+
+class _ReadingState extends StatelessWidget {
+  const _ReadingState({
+    required this.online,
+    required this.sensorAvailable,
+    required this.valueValid,
+    required this.updatedAt,
+  });
+
+  final bool online;
+  final bool sensorAvailable;
+  final bool valueValid;
+  final DateTime updatedAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final statuses = <(String, IconData, Color, Color)>[];
+    if (!online) {
+      statuses.add((
+        'Stale · last known ${formatRelativeDay(updatedAt)}',
+        Icons.cloud_off_outlined,
+        AppColors.muted,
+        AppColors.card,
+      ));
+    }
+    if (!sensorAvailable) {
+      statuses.add((
+        'Sensor unavailable',
+        Icons.sensors_off_rounded,
+        AppColors.muted,
+        AppColors.card,
+      ));
+    }
+    if (!valueValid) {
+      statuses.add((
+        'Invalid reading',
+        Icons.error_outline_rounded,
+        AppColors.criticalContainer,
+        AppColors.criticalGlow,
+      ));
+    }
+    if (statuses.isEmpty) {
+      statuses.add((
+        'Fresh report · updated ${formatAgo(updatedAt)}',
+        Icons.check_circle_outline_rounded,
+        AppColors.stableOn,
+        AppColors.stableContainer,
+      ));
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final (label, icon, color, background) in statuses)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: color),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 }
 
@@ -477,7 +652,14 @@ class _MiniCard extends StatelessWidget {
     final Widget middle = switch (kind) {
       SensorKind.vibration =>
         s.adxlReady
-            ? MiniBars(values: d?.recentVibration ?? const [])
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SeismicChip(level: s.seismicLevel),
+                  const SizedBox(height: 6),
+                  MiniBars(values: d?.recentVibration ?? const []),
+                ],
+              )
             : const Text(
                 'ADXL345 not detected',
                 style: TextStyle(fontSize: 11, color: AppColors.muted),
@@ -501,19 +683,24 @@ class _MiniCard extends StatelessWidget {
               ),
       SensorKind.soil => LevelChip(level: s.soilLevel),
     };
+    final freshness = s.online
+        ? 'Live'
+        : 'Last known ${formatRelativeDay(s.lastUpdate)}';
     final caption = switch (kind) {
       SensorKind.vibration =>
         !s.adxlReady
             ? 'Unavailable'
+            : s.vibrationPeakMs2 != null
+            ? '$freshness · peak ${s.vibrationPeakMs2!.toStringAsFixed(2)} m/s² · ${s.vibrationPerMin}/min'
             : d == null
-            ? 'ADXL345'
-            : 'ADXL345 · peak ${d.vibrationPeakPerMin}/min, ${formatClock(d.vibrationPeakTime)}',
+            ? '$freshness · ${s.seismicLevel.label} · ADXL345'
+            : '$freshness · ADXL345 · peak ${d.vibrationPeakPerMin}/min, ${formatClock(d.vibrationPeakTime)}',
       SensorKind.tilt =>
         s.adxlReady
-            ? 'ADXL345 · limit ${s.tiltThresholdDegrees.toStringAsFixed(1)}°'
+            ? '$freshness · ADXL345 · limit ${s.tiltThresholdDegrees.toStringAsFixed(1)}°'
             : 'Unavailable',
       SensorKind.soil =>
-        'Capacitive · warning at ${s.soilWatchThresholdPercent}%',
+        '$freshness · warning at ${s.soilWatchThresholdPercent}%',
     };
 
     return Pressable(
@@ -542,10 +729,12 @@ class _MiniCard extends StatelessWidget {
             Text.rich(
               TextSpan(
                 text: value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+                  color: kind == SensorKind.vibration && s.adxlReady
+                      ? SeismicStyle.of(s.seismicLevel).color
+                      : AppColors.ink,
                 ),
                 children: [
                   TextSpan(

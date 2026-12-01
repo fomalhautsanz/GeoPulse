@@ -8,17 +8,24 @@ import '../models/device_status.dart';
   final soil = s.soilLevel == StatusLevel.critical;
   final shaking = s.vibrationLevel == StatusLevel.critical;
   final tilt = s.tiltLevel == StatusLevel.critical;
-  if (soil && (shaking || tilt)) {
+  final motionCauses = <String>[
+    if (shaking) _seismicDescription(s),
+    if (tilt) 'ground movement',
+  ];
+  if (soil && motionCauses.isNotEmpty) {
     return (
       'Combined Hazard Alert',
-      'Critical · saturated soil and ground movement detected',
+      'Critical · saturated soil and ${motionCauses.join(' and ')} detected',
     );
   }
   if (soil) {
     return ('Landslide Alert', 'Critical · the soil is saturated');
   }
   if (shaking) {
-    return ('Strong Vibration Alert', 'Critical · strong ground vibration');
+    return (
+      '${s.seismicLevel.label} Vibration Alert',
+      'Critical · ${_seismicDescription(s)} detected',
+    );
   }
   if (tilt) {
     return (
@@ -27,6 +34,14 @@ import '../models/device_status.dart';
     );
   }
   return ('Critical Alert', 'Critical · follow official advisories');
+}
+
+String _seismicDescription(DeviceStatus s) {
+  final level = s.seismicLevel.label.toLowerCase();
+  final peak = s.vibrationPeakMs2;
+  return peak == null
+      ? '$level ground vibration'
+      : '$level ground vibration (peak ${peak.toStringAsFixed(2)} m/s²)';
 }
 
 /// The big title on the Status screen for each level.

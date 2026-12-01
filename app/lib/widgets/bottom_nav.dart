@@ -19,8 +19,8 @@ class BottomNavItem {
   final double iconSize; // each Figma icon has its own size
 }
 
-/// The red rounded navigation bar at the bottom of the screen.
-/// The selected tab sits in a white tile with a red icon.
+/// The red navigation bar at the bottom of the screen.
+/// The selected tab sits in a white tile with a red icon and label.
 class BottomNav extends StatelessWidget {
   const BottomNav({
     super.key,
@@ -39,8 +39,8 @@ class BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 63,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
+      height: 70,
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
       decoration: BoxDecoration(
         color: AppColors.brand,
         borderRadius: BorderRadius.circular(15),
@@ -57,16 +57,17 @@ class BottomNav extends StatelessWidget {
 
   Widget _buildTab(BottomNavItem item, bool selected, int index) {
     final color = selected ? AppColors.brand : AppColors.onBrand;
+    final iconSize = item.iconSize > 21 ? 21.0 : item.iconSize;
     final asset = item.iconAsset;
     final Widget icon = asset != null
         ? Image.asset(
             asset,
-            width: item.iconSize,
-            height: item.iconSize,
+            width: iconSize,
+            height: iconSize,
             color: color,
             colorBlendMode: BlendMode.srcIn,
           )
-        : Icon(item.icon, size: item.iconSize, color: color);
+        : Icon(item.icon, size: iconSize, color: color);
 
     return Semantics(
       selected: selected,
@@ -74,21 +75,36 @@ class BottomNav extends StatelessWidget {
         onTap: () => onSelected(index),
         semanticLabel: item.label,
         child: Center(
-          child: selected
-              ? Container(
-                  width: 51.69,
-                  height: 51.69,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(15),
-                    boxShadow: const [
-                      BoxShadow(color: AppColors.shadow, blurRadius: 4),
-                    ],
+          child: Container(
+            height: 59,
+            margin: const EdgeInsets.symmetric(horizontal: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 9.5,
+                      height: 1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
-                  child: icon,
-                )
-              : icon,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

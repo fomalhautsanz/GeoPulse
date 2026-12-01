@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geopulse/models/device_status.dart';
+import 'package:geopulse/utils/alert_text.dart';
 
 void main() {
   test('unavailable ADXL readings do not raise motion alerts', () {
@@ -47,6 +48,72 @@ void main() {
     );
 
     expect(status.vibrationLevel, StatusLevel.critical);
+  });
+
+  test('uses the reported seismic level and peak acceleration', () {
+    final status = DeviceStatus(
+      nodeId: 'GP-01',
+      level: StatusLevel.watch,
+      soilMoisturePercent: 20,
+      vibrationPerMin: 2,
+      tiltDegrees: 0,
+      adxlReady: true,
+      reportedSeismicLevel: SeismicLevel.moderate,
+      vibrationPeakMs2: 1.24,
+      online: true,
+      lastUpdate: DateTime(2025),
+    );
+
+    expect(status.seismicLevel, SeismicLevel.moderate);
+    expect(status.vibrationPeakMs2, 1.24);
+  });
+
+  test('older firmware falls back to the existing normal/strong states', () {
+    final normal = DeviceStatus(
+      nodeId: 'GP-01',
+      level: StatusLevel.stable,
+      soilMoisturePercent: 20,
+      vibrationPerMin: 2,
+      tiltDegrees: 0,
+      adxlReady: true,
+      online: true,
+      lastUpdate: DateTime(2025),
+    );
+    final strong = DeviceStatus(
+      nodeId: 'GP-01',
+      level: StatusLevel.critical,
+      soilMoisturePercent: 20,
+      vibrationPerMin: 5,
+      tiltDegrees: 0,
+      sustainedVibration: true,
+      adxlReady: true,
+      online: true,
+      lastUpdate: DateTime(2025),
+    );
+
+    expect(normal.seismicLevel, SeismicLevel.normal);
+    expect(strong.seismicLevel, SeismicLevel.strong);
+  });
+
+  test('critical vibration headline includes its seismic level and peak', () {
+    final status = DeviceStatus(
+      nodeId: 'GP-01',
+      level: StatusLevel.critical,
+      soilMoisturePercent: 20,
+      vibrationPerMin: 5,
+      tiltDegrees: 0,
+      sustainedVibration: true,
+      adxlReady: true,
+      reportedSeismicLevel: SeismicLevel.severe,
+      vibrationPeakMs2: 3.4,
+      online: true,
+      lastUpdate: DateTime(2025),
+    );
+
+    expect(criticalHeadline(status), (
+      'Severe Vibration Alert',
+      'Critical · severe ground vibration (peak 3.40 m/s²) detected',
+    ));
   });
 
   test(

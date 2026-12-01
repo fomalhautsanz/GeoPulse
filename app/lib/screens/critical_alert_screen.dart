@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/device_status.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
+import '../theme/level_style.dart';
 import '../utils/alert_text.dart';
 import '../utils/time_format.dart';
 import '../widgets/app_button.dart';
@@ -163,10 +164,15 @@ class _CriticalAlertScreenState extends State<CriticalAlertScreen> {
                           icon: Icons.monitor_heart_outlined,
                           label: 'Vibration',
                           value: s.adxlReady
-                              ? '${s.vibrationPerMin}/min'
+                              ? s.seismicLevel.label
                               : 'Unavailable',
-                          limit: 'Limit ≥ ${s.vibrationThresholdPerMin}/min',
+                          limit: !s.adxlReady
+                              ? 'ADXL345 not detected'
+                              : s.vibrationPeakMs2 == null
+                              ? '${s.vibrationPerMin}/min · limit ≥ ${s.vibrationThresholdPerMin}/min'
+                              : 'Peak ${s.vibrationPeakMs2!.toStringAsFixed(2)} m/s² · ${s.vibrationPerMin}/min',
                           level: s.vibrationLevel,
+                          seismicLevel: s.adxlReady ? s.seismicLevel : null,
                         ),
                         const SizedBox(width: 8),
                         _TriggerTile(
@@ -381,6 +387,7 @@ class _TriggerTile extends StatelessWidget {
     required this.value,
     required this.limit,
     required this.level,
+    this.seismicLevel,
   });
 
   final IconData icon;
@@ -388,16 +395,25 @@ class _TriggerTile extends StatelessWidget {
   final String value;
   final String limit;
   final StatusLevel level;
+  final SeismicLevel? seismicLevel;
 
   @override
   Widget build(BuildContext context) {
     final over = level == StatusLevel.critical;
+    final seismic = seismicLevel == null
+        ? null
+        : SeismicStyle.of(seismicLevel!);
+    final foreground =
+        seismic?.color ?? (over ? AppColors.brand : AppColors.muted);
     return Expanded(
       child: Container(
         height: 77,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         decoration: BoxDecoration(
-          color: over ? AppColors.watchContainer : AppColors.card,
+          color:
+              seismic?.container ??
+              (over ? AppColors.watchContainer : AppColors.card),
+          border: seismic == null ? null : Border.all(color: seismic.color),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -405,17 +421,11 @@ class _TriggerTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: over ? AppColors.brand : AppColors.muted,
-                ),
+                Icon(icon, size: 14, color: foreground),
                 const SizedBox(width: 5),
                 Text(
                   label,
-                  style: _small(
-                    FontWeight.w700,
-                  ).copyWith(color: over ? AppColors.brand : AppColors.muted),
+                  style: _small(FontWeight.w700).copyWith(color: foreground),
                 ),
               ],
             ),
@@ -423,10 +433,10 @@ class _TriggerTile extends StatelessWidget {
             Text(
               value,
               style: TextStyle(
-                fontSize: 22,
-                height: 26 / 22,
+                fontSize: seismic == null ? 22 : 18,
+                height: 26 / (seismic == null ? 22 : 18),
                 fontWeight: FontWeight.w700,
-                color: AppColors.ink,
+                color: seismic?.color ?? AppColors.ink,
               ),
             ),
             const SizedBox(height: 2),
@@ -434,8 +444,11 @@ class _TriggerTile extends StatelessWidget {
               limit,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _small(FontWeight.w400)
-                  .copyWith(color: over ? AppColors.watchOn : AppColors.muted),
+              style: _small(FontWeight.w400).copyWith(
+                color:
+                    seismic?.color ??
+                    (over ? AppColors.watchOn : AppColors.muted),
+              ),
             ),
           ],
         ),

@@ -27,6 +27,25 @@ separate from the app's profile/login flow, which is unchanged.
 4. Upload the sketch and open Serial Monitor at 115200 baud. Keep the node
    still during ADXL345 calibration.
 
+### Wireless firmware uploads (OTA)
+
+The sketch supports ArduinoOTA for firmware uploads over the local Wi-Fi
+network. The first upload must still be done over USB so the ESP32 receives
+the OTA-enabled firmware. After that:
+
+1. Keep the ESP32 powered and connect the computer and ESP32 to the same
+   Wi-Fi network.
+2. Set `OTA_PASSWORD` in the local `secrets.h` to a unique password. If it is
+   omitted, OTA uses the ESP32 Firebase account's `USER_PASSWORD`.
+3. Restart Arduino IDE if needed. Keep the existing ESP32 board selected and
+   choose **Tools > Port > Network Ports > GeoPulse-GP-01**.
+4. Upload as usual. The IDE will ask for the OTA password.
+
+If the network port is missing, verify both devices are on the same local
+network, allow Arduino IDE through Windows Firewall, and avoid guest Wi-Fi
+networks that isolate devices. USB is still needed for power unless the ESP32
+has another power source; Serial Monitor also requires a USB connection.
+
 The node sends live status every second and chart readings every five minutes.
 It reads saved thresholds from Firebase every 30 seconds and records each
 alert-level or hazard-kind transition in `/geopulse/nodes/GP-01/history`.

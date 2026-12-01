@@ -25,7 +25,7 @@ class LevelStyle {
     label: 'Stable',
     container: AppColors.stableContainer,
     onContainer: AppColors.stableOn,
-    strong: AppColors.ink,
+    strong: AppColors.stableOn,
     glow: AppColors.heroGlow,
   );
   static const _watch = LevelStyle._(
@@ -39,7 +39,7 @@ class LevelStyle {
     label: 'High',
     container: AppColors.highContainer,
     onContainer: AppColors.highOn,
-    strong: AppColors.brand,
+    strong: AppColors.highContainer,
     glow: AppColors.highGlow,
   );
   static const _critical = LevelStyle._(
@@ -51,9 +51,45 @@ class LevelStyle {
   );
 
   static LevelStyle of(StatusLevel level) => switch (level) {
-        StatusLevel.stable => _stable,
-        StatusLevel.watch => _watch,
-        StatusLevel.high => _high,
-        StatusLevel.critical => _critical,
-      };
+    StatusLevel.stable => _stable,
+    StatusLevel.watch => _watch,
+    StatusLevel.high => _high,
+    StatusLevel.critical => _critical,
+  };
+}
+
+class SeismicStyle {
+  const SeismicStyle._({required this.color, required this.container});
+
+  final Color color;
+  final Color container;
+
+  static const _normal = SeismicStyle._(
+    color: AppColors.seismicNormal,
+    container: Color(0xFFE8F5E9),
+  );
+  static const _light = SeismicStyle._(
+    color: AppColors.seismicLight,
+    container: Color(0xFFE3F2FD),
+  );
+  static const _moderate = SeismicStyle._(
+    color: AppColors.seismicModerate,
+    container: Color(0xFFFFF8E1),
+  );
+  static const _strong = SeismicStyle._(
+    color: AppColors.seismicStrong,
+    container: Color(0xFFFFF3E0),
+  );
+  static const _severe = SeismicStyle._(
+    color: AppColors.seismicSevere,
+    container: Color(0xFFFFEBEE),
+  );
+
+  static SeismicStyle of(SeismicLevel level) => switch (level) {
+    SeismicLevel.normal => _normal,
+    SeismicLevel.light => _light,
+    SeismicLevel.moderate => _moderate,
+    SeismicLevel.strong => _strong,
+    SeismicLevel.severe => _severe,
+  };
 }

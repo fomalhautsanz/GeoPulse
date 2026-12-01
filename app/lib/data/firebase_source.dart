@@ -27,6 +27,15 @@ StatusLevel _level(Object? v) => StatusLevel.values.firstWhere(
   orElse: () => throw FormatException('Unknown status level: $v'),
 );
 
+SeismicLevel? _seismicLevel(Object? value) => switch (value) {
+  'normal' => SeismicLevel.normal,
+  'light' => SeismicLevel.light,
+  'moderate' => SeismicLevel.moderate,
+  'strong' => SeismicLevel.strong,
+  'severe' => SeismicLevel.severe,
+  _ => null,
+};
+
 /// Wi-Fi signal strength (dBm) to 0-4 bars.
 int _bars(int rssi) {
   if (rssi >= -60) return 4;
@@ -89,6 +98,10 @@ Future<DeviceStatus> _statusFromValue(Object? raw) async {
     tiltDegrees: _d(m['tilt']),
     tiltX: m['tiltX'] is num ? (m['tiltX'] as num).toDouble() : null,
     tiltY: m['tiltY'] is num ? (m['tiltY'] as num).toDouble() : null,
+    reportedSeismicLevel: _seismicLevel(m['vibrationLevel']),
+    vibrationPeakMs2: m['vibrationPeakMs2'] is num
+        ? _d(m['vibrationPeakMs2'])
+        : null,
     sustainedVibration: m['sustainedVibration'] == true,
     adxlReady: adxlReady,
     soilWatchThresholdPercent: _i(
@@ -162,12 +175,26 @@ Future<SensorHistory> fetchFirebaseSensorHistory(
   );
   final since = serverNow.subtract(range.span);
   final readings = await _readingsSince(since);
-  final usableReadings = readings.where(
-    (reading) => kind == SensorKind.soil || reading['adxlReady'] == true,
-  );
-  final points = usableReadings
-      .map((reading) => _sensorValue(kind, reading))
-      .toList();
+  final usableReadings =
+      readings
+          .where(
+            (reading) =>
+                kind == SensorKind.soil || reading['adxlReady'] == true,
+          )
+          .toList()
+        ..sort((a, b) => _i(a['ts']).compareTo(_i(b['ts'])));
+  final points = <double>[];
+  final timestamps = <DateTime>[];
+  for (final reading in usableReadings) {
+    final timestamp = _i(reading['ts']);
+    if (timestamp <= 0) {
+      throw const FormatException(
+        'Sensor history entry is missing its timestamp',
+      );
+    }
+    points.add(_sensorValue(kind, reading));
+    timestamps.add(DateTime.fromMillisecondsSinceEpoch(timestamp));
+  }
 
   if (points.isEmpty) {
     final status = await fetchFirebaseStatus();
@@ -178,10 +205,18 @@ Future<SensorHistory> fetchFirebaseSensorHistory(
         SensorKind.vibration => status.vibrationPerMin.toDouble(),
         SensorKind.tilt => status.tiltDegrees,
       });
+      timestamps.add(status.lastUpdate);
     }
   }
 
-  return SensorHistory(kind: kind, range: range, points: points);
+  return SensorHistory(
+    kind: kind,
+    range: range,
+    points: points,
+    timestamps: timestamps,
+    rangeStart: since,
+    rangeEnd: serverNow,
+  );
 }
 
 Future<SensorDetails> fetchFirebaseSensorDetails() async {
@@ -261,6 +296,20 @@ Future<List<AlertEvent>> fetchFirebaseHistory() async {
       );
     }
     final level = _level(m['level']);
+    final vibrationPerMin = _i(m['vibration']);
+    final vibrationThreshold = _i(
+      m['vibrationThresholdPerMin'],
+      DeviceStatus.vibrationLimitPerMin,
+    );
+    final seismicLevel =
+        _seismicLevel(m['vibrationLevel']) ??
+        (m['sustainedVibration'] == true &&
+                vibrationPerMin >= vibrationThreshold
+            ? SeismicLevel.strong
+            : SeismicLevel.normal);
+    final vibrationPeakMs2 = m['vibrationPeakMs2'] is num
+        ? _d(m['vibrationPeakMs2'])
+        : null;
     final kind = HazardKind.values.firstWhere(
       (value) => value.name == m['kind'],
       orElse: () => throw FormatException('Unknown alert kind: ${m['kind']}'),
@@ -273,9 +322,12 @@ Future<List<AlertEvent>> fetchFirebaseHistory() async {
       );
     }
     final adxlReady = m['adxlReady'] == true;
+    final vibrationDetail =
+        'Vibration ${seismicLevel.label.toLowerCase()}'
+        '${vibrationPeakMs2 == null ? '' : ' · peak ${vibrationPeakMs2.toStringAsFixed(2)} m/s²'}'
+        ' · $vibrationPerMin/min';
     final detail = adxlReady
-        ? 'Soil ${_i(m['soil'])}% · tilt ${_d(m['tilt']).toStringAsFixed(1)}° · '
-              'vibration ${_i(m['vibration'])}/min'
+        ? 'Soil ${_i(m['soil'])}% · tilt ${_d(m['tilt']).toStringAsFixed(1)}° · $vibrationDetail'
         : 'Soil ${_i(m['soil'])}% · ADXL345 unavailable';
     final rawOutputs = m['outputs'];
     final outputs = <AlertOutput>[];
@@ -301,7 +353,15 @@ Future<List<AlertEvent>> fetchFirebaseHistory() async {
       AlertEvent(
         kind: kind,
         level: level,
-        title: '${kind.label} · $label',
+        seismicLevel:
+            adxlReady &&
+                (kind == HazardKind.earthquake ||
+                    seismicLevel != SeismicLevel.normal)
+            ? seismicLevel
+            : null,
+        title:
+            '${kind.label} · $label'
+            '${adxlReady && seismicLevel != SeismicLevel.normal ? ' · ${seismicLevel.label}' : ''}',
         detail: detail,
         time: DateTime.fromMillisecondsSinceEpoch(timestamp),
         outputs: outputs,

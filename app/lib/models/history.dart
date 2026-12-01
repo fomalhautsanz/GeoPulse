@@ -29,6 +29,7 @@ class AlertEvent {
   const AlertEvent({
     required this.kind,
     required this.level,
+    this.seismicLevel,
     required this.title,
     required this.detail,
     required this.time,
@@ -37,6 +38,7 @@ class AlertEvent {
 
   final HazardKind kind;
   final StatusLevel? level; // null for an alarm test
+  final SeismicLevel? seismicLevel;
   final String title;
   final String detail;
   final DateTime time;

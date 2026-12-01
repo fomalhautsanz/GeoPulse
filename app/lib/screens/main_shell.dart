@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/status_repository.dart';
@@ -63,6 +65,7 @@ class _MainShellState extends State<MainShell> implements ShellActions {
 
   @override
   void dispose() {
+    unawaited(AlertSoundService.stopSiren());
     if (NotificationService.onOpenCritical == openCriticalAlert) {
       NotificationService.onOpenCritical = null;
     }
@@ -82,7 +85,13 @@ class _MainShellState extends State<MainShell> implements ShellActions {
 
   Future<void> _onStatusChange(DeviceStatus? before, DeviceStatus after) async {
     if (after.level != StatusLevel.critical) _silencedOnPhone = false;
-    if (AlertSoundService.riskIncreased(before, after)) {
+    if (AlertSoundService.isSirenCondition(after)) {
+      await AlertSoundService.startSiren();
+    } else if (AlertSoundService.shouldStopSiren(before, after)) {
+      await AlertSoundService.stopSiren();
+    }
+    if (!AlertSoundService.isSirenCondition(after) &&
+        AlertSoundService.soilRiskIncreased(before, after)) {
       await AlertSoundService.playAlert();
     }
     try {

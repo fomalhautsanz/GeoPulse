@@ -127,7 +127,7 @@ class _ThresholdsScreenState extends State<ThresholdsScreen> {
                 const InfoBanner(
                   icon: Icons.info_outline_rounded,
                   warning: true,
-                  text: 'Calibrate these sensor thresholds at the site. They are not universal scientific limits.',
+                  text: 'These are configurable device settings, not validated warning levels. Soil values use the probe scale, not volumetric water content.',
                 ),
                 const SizedBox(height: 12),
                 OutlinedCard(
@@ -137,7 +137,7 @@ class _ThresholdsScreenState extends State<ThresholdsScreen> {
                       const _CardHeader(
                         icon: Icons.water_drop_outlined,
                         title: 'Soil moisture',
-                        subtitle: 'Landslide alert',
+                        subtitle: 'Probe scale (%) · not calibrated volumetric water content',
                       ),
                       const SizedBox(height: 8),
                       _SoilRangeSlider(
@@ -190,7 +190,7 @@ class _ThresholdsScreenState extends State<ThresholdsScreen> {
                       const _CardHeader(
                         icon: Icons.monitor_heart_outlined,
                         title: 'Ground vibration · ADXL345',
-                        subtitle: 'Earthquake / seismic alert',
+                        subtitle: 'Configured event count (events/min) · not shaking frequency',
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -237,7 +237,7 @@ class _ThresholdsScreenState extends State<ThresholdsScreen> {
                         child: _CardHeader(
                           icon: Icons.trending_up_rounded,
                           title: 'Ground movement',
-                          subtitle: 'ADXL345 tilt',
+                          subtitle: 'Degrees from startup reference · site calibration required',
                         ),
                       ),
                       SizedBox(

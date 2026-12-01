@@ -32,6 +32,7 @@ class StatusScreen extends StatelessWidget {
 
     return AppScaffold(
       title: 'Status',
+      subtitle: 'GeoPulse node overview',
       currentTab: AppTab.status,
       // The soft arch behind the icon, title and pill. It sits in the
       // screen-wide Stack because its `top: 196` is measured from the top
@@ -120,7 +121,7 @@ class _Dashboard extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         _LevelFade(
           level: s.level,
           duration: colorChange,
@@ -166,23 +167,27 @@ class _Dashboard extends StatelessWidget {
         SensorCard(
           icon: _maskIcon(
             'assets/icons/seismic.png',
-            _accent(s.vibrationLevel) ?? AppColors.ink,
+            s.adxlReady ? SeismicStyle.of(s.seismicLevel).color : AppColors.ink,
           ),
           title: 'Seismic Activity Status',
-          value: !s.adxlReady
-              ? 'Unavailable'
-              : s.vibrationLevel == StatusLevel.critical
-              ? 'Strong'
-              : 'Normal',
+          value: !s.adxlReady ? 'Unavailable' : s.seismicLevel.label,
           caption: !s.adxlReady
               ? 'ADXL345 not detected'
+              : s.vibrationPeakMs2 != null
+              ? 'Peak ${s.vibrationPeakMs2!.toStringAsFixed(2)} m/s² · '
+                    '${s.vibrationPerMin}/min'
+                    '${lastKnown == null ? '' : ' · $lastKnown'}'
               : lastKnown != null
               ? '${s.vibrationPerMin}/min · $lastKnown'
               : s.vibrationPerMin == 0
               ? 'Vibration 0/min · ADXL345'
               : 'Vibration ${s.vibrationPerMin}/min · limit ${s.vibrationThresholdPerMin}/min',
-          valueColor: _valueColor(s.vibrationLevel),
-          accentColor: _accent(s.vibrationLevel),
+          valueColor: s.adxlReady
+              ? SeismicStyle.of(s.seismicLevel).color
+              : AppColors.ink,
+          accentColor: s.adxlReady && s.seismicLevel != SeismicLevel.normal
+              ? SeismicStyle.of(s.seismicLevel).color
+              : null,
           onTap: () => openSensor(SensorKind.vibration),
         ),
         const SizedBox(height: 10),

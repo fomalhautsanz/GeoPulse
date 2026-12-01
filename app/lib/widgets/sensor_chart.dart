@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 
-/// A shaded range on the chart, e.g. the critical zone above 90%.
 class ChartBand {
   const ChartBand(this.from, this.to, this.color);
   final double from;
@@ -10,63 +9,195 @@ class ChartBand {
   final Color color;
 }
 
-/// A dashed limit line with a label, e.g. "Warning 70%".
 class ChartLimit {
   const ChartLimit(this.value, this.label);
   final double value;
   final String label;
 }
 
-/// The Sensors line chart: shaded bands, dashed limit lines, the reading
-/// line and a dot on the latest value. Drawn with a `CustomPainter`, which
-/// paints directly on a canvas, so no chart package is needed.
-///
-/// Live readings never animate: when new points arrive it just redraws.
 class SensorChart extends StatelessWidget {
   const SensorChart({
     super.key,
     required this.points,
+    required this.timestamps,
+    required this.rangeStart,
+    required this.rangeEnd,
     required this.minY,
     required this.maxY,
+    required this.yUnit,
     required this.xLabels,
     required this.semanticLabel,
+    required this.currentLabel,
     this.bands = const [],
     this.limits = const [],
     this.height = 160,
   });
 
-  final List<double> points; // oldest first
+  final List<double> points;
+  final List<DateTime> timestamps;
+  final DateTime rangeStart;
+  final DateTime rangeEnd;
   final double minY;
   final double maxY;
-  final List<String> xLabels; // spread evenly under the chart
-  final String semanticLabel; // what a screen reader says
+  final String yUnit;
+  final List<String> xLabels;
+  final String semanticLabel;
+  final String currentLabel;
   final List<ChartBand> bands;
   final List<ChartLimit> limits;
   final double height;
 
   @override
   Widget build(BuildContext context) {
+    final tickValues = [
+      for (var i = 0; i <= 4; i++) maxY - (maxY - minY) * i / 4,
+    ];
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 6,
+          children: [
+            const _ChartLegend(
+              color: AppColors.chartLine,
+              label: 'Recorded data',
+              line: true,
+            ),
+            _ChartLegend(
+              color: AppColors.chartEndDot,
+              label: currentLabel,
+              line: false,
+            ),
+            for (final limit in limits)
+              _ChartLegend(
+                color: AppColors.chartLimitLine,
+                label: limit.label,
+                line: true,
+                dashed: true,
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Semantics(
           label: semanticLabel,
           child: SizedBox(
             height: height,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _ChartPainter(points, minY, maxY, bands, limits),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 44,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final value in tickValues)
+                        Text(
+                          '${_formatAxisValue(value)}$yUnit',
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            height: 1,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: CustomPaint(
+                    painter: _ChartPainter(
+                      points: points,
+                      timestamps: timestamps,
+                      rangeStart: rangeStart,
+                      rangeEnd: rangeEnd,
+                      minY: minY,
+                      maxY: maxY,
+                      bands: bands,
+                      limits: limits,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
         const SizedBox(height: 8),
-        ExcludeSemantics(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final label in xLabels)
-                Text(label, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-            ],
+        Row(
+          children: [
+            for (var i = 0; i < xLabels.length; i++)
+              Expanded(
+                child: Text(
+                  xLabels[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: i == 0
+                      ? TextAlign.left
+                      : i == xLabels.length - 1
+                      ? TextAlign.right
+                      : TextAlign.center,
+                  style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static String _formatAxisValue(double value) =>
+      (value - value.round()).abs() < 0.05
+      ? value.round().toString()
+      : value.toStringAsFixed(1);
+}
+
+class _ChartLegend extends StatelessWidget {
+  const _ChartLegend({
+    required this.color,
+    required this.label,
+    required this.line,
+    this.dashed = false,
+  });
+
+  final Color color;
+  final String label;
+  final bool line;
+  final bool dashed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (line)
+          if (dashed)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 4; i++)
+                  Container(
+                    width: 3,
+                    height: 2,
+                    margin: const EdgeInsets.only(right: 1),
+                    color: color,
+                  ),
+              ],
+            )
+          else
+            Container(width: 15, height: 2, color: color)
+        else
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 10, color: AppColors.muted),
         ),
       ],
     );
@@ -74,9 +205,21 @@ class SensorChart extends StatelessWidget {
 }
 
 class _ChartPainter extends CustomPainter {
-  _ChartPainter(this.points, this.minY, this.maxY, this.bands, this.limits);
+  _ChartPainter({
+    required this.points,
+    required this.timestamps,
+    required this.rangeStart,
+    required this.rangeEnd,
+    required this.minY,
+    required this.maxY,
+    required this.bands,
+    required this.limits,
+  });
 
   final List<double> points;
+  final List<DateTime> timestamps;
+  final DateTime rangeStart;
+  final DateTime rangeEnd;
   final double minY;
   final double maxY;
   final List<ChartBand> bands;
@@ -84,68 +227,90 @@ class _ChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const endRoom = 6.0; // space on the right for the end dot
-    final w = size.width - endRoom;
-    final h = size.height;
-    double y(double v) => h - ((v - minY) / (maxY - minY)).clamp(0.0, 1.0) * h;
+    final width = size.width;
+    final height = size.height;
+    double y(double value) =>
+        height - ((value - minY) / (maxY - minY)).clamp(0.0, 1.0) * height;
 
     for (final band in bands) {
       canvas.drawRect(
-        Rect.fromLTRB(0, y(band.to), w + endRoom, y(band.from)),
+        Rect.fromLTRB(0, y(band.to), width, y(band.from)),
         Paint()..color = band.color,
       );
     }
 
-    // Bottom axis
-    canvas.drawLine(Offset(0, h), Offset(w + endRoom, h), Paint()..color = AppColors.outline);
+    final grid = Paint()
+      ..color = AppColors.outline
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      final lineY = height * i / 4;
+      canvas.drawLine(
+        Offset.zero.translate(0, lineY),
+        Offset(width, lineY),
+        grid,
+      );
+    }
 
-    final dash = Paint()
+    final limitPaint = Paint()
       ..color = AppColors.chartLimitLine
       ..strokeWidth = 1.2;
     for (final limit in limits) {
-      final ly = y(limit.value);
-      for (var x = 0.0; x < w + endRoom; x += 8) {
-        canvas.drawLine(Offset(x, ly), Offset(x + 4, ly), dash);
+      final lineY = y(limit.value);
+      for (var x = 0.0; x < width; x += 8) {
+        canvas.drawLine(Offset(x, lineY), Offset(x + 4, lineY), limitPaint);
       }
-      final label = TextPainter(
-        text: TextSpan(
-          text: limit.label,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: AppColors.chartLimitLine,
-            fontFamily: 'Roboto',
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      label.paint(canvas, Offset(4, ly - label.height - 1));
     }
 
-    if (points.length < 2) return;
-    final step = w / (points.length - 1);
-    final line = Path()..moveTo(0, y(points.first));
-    for (var i = 1; i < points.length; i++) {
-      line.lineTo(i * step, y(points[i]));
+    if (points.isEmpty) return;
+
+    final path = Path();
+    for (var i = 0; i < points.length; i++) {
+      final point = Offset(_x(i, width), y(points[i]));
+      if (i == 0) {
+        path.moveTo(point.dx, point.dy);
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
     }
-    canvas.drawPath(
-      line,
-      Paint()
-        ..color = AppColors.chartLine
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..strokeJoin = StrokeJoin.round
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(Offset(w, y(points.last)), 5, Paint()..color = AppColors.chartEndDot);
+    if (points.length > 1) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = AppColors.chartLine
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    final current = Offset(_x(points.length - 1, width), y(points.last));
+    canvas.drawCircle(current, 7, Paint()..color = AppColors.surface);
+    canvas.drawCircle(current, 4.5, Paint()..color = AppColors.chartEndDot);
+  }
+
+  double _x(int index, double width) {
+    if (timestamps.length == points.length && rangeEnd.isAfter(rangeStart)) {
+      final span = rangeEnd.difference(rangeStart).inMicroseconds;
+      final elapsed = timestamps[index].difference(rangeStart).inMicroseconds;
+      return (elapsed / span).clamp(0.0, 1.0) * width;
+    }
+    if (points.length <= 1) return width;
+    return index * width / (points.length - 1);
   }
 
   @override
   bool shouldRepaint(_ChartPainter old) =>
-      old.points != points || old.minY != minY || old.maxY != maxY;
+      old.points != points ||
+      old.timestamps != timestamps ||
+      old.rangeStart != rangeStart ||
+      old.rangeEnd != rangeEnd ||
+      old.minY != minY ||
+      old.maxY != maxY ||
+      old.bands != bands ||
+      old.limits != limits;
 }
 
-/// Small bar chart of recent values; the highest bar is red.
 class MiniBars extends StatelessWidget {
   const MiniBars({super.key, required this.values, this.height = 22});
 
